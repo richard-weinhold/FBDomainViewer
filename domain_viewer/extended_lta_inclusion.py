@@ -27,14 +27,12 @@ def create_ELI_constraints(domain, lta, zones):
     constraints = [
         FlowFB >= 0,
         FlowLTA >= 0,
-        sum(NetPosLTA[AL_IDX]) == 0,
-        sum(NetPos[AL_IDX]) == 0,
         Alpha >= 0,
         Alpha <= 1,
         Slack >= 0, #-1e-2, 
         Slack <= 100, 
-        SlackNP >= -10, 
-        SlackNP <= 10, 
+        SlackNP >= -1, 
+        SlackNP <= 1, 
         SlackFlowPos >= 0, 
         SlackFlowNeg >= 0, 
         SlackFlowPos <= 1e-2, 
@@ -45,6 +43,8 @@ def create_ELI_constraints(domain, lta, zones):
         sum(NetPos) == 0,
         sum(NetPosFB) == 0,
         sum(NetPosLTA) == 0,
+        sum(NetPosLTA[AL_IDX]) == 0,
+        sum(NetPos[AL_IDX]) == 0,
     ]
     for z in range(Z):
         constraints.append(NetPosFB[z] == sum([
@@ -83,8 +83,9 @@ def calculate_FB_exchange(domain, lta, zones, mcp, exchange):
     start_time  = time.time()
     obj = -sum(
         sum(prob.var_dict["Slack"]*1000) 
-        + sum(prob.var_dict["SlackFlowPos"] 
-              + prob.var_dict["SlackFlowNeg"])) + prob.var_dict["Alpha"]*1e3 
+        + sum(prob.var_dict["SlackFlowPos"] + prob.var_dict["SlackFlowNeg"])
+        ) + prob.var_dict["Alpha"]*1e3 
+    
     objective = cp.Maximize(obj)
     prob = cp.Problem(objective, constr)
     prob.solve(
@@ -93,7 +94,7 @@ def calculate_FB_exchange(domain, lta, zones, mcp, exchange):
             "method": "highs-ds",
             "presolve": True
         },
-        verbose=False
+        verbose=True
     )
     cond = (prob.var_dict["Slack"].value > 1e-2)
     domain_copy = domain.loc[cond].copy()
@@ -105,7 +106,11 @@ def calculate_FB_exchange(domain, lta, zones, mcp, exchange):
     df["FlowLTA"] = [prob.var_dict["FlowLTA"].value[zones.index(i), zones.index(j)] for i,j in exchange.index]
     df["SlackFlowNeg"] = [prob.var_dict["SlackFlowNeg"].value[zones.index(i), zones.index(j)] for i,j in exchange.index]
     df["SlackFlowPos"] = [prob.var_dict["SlackFlowPos"].value[zones.index(i), zones.index(j)] for i,j in exchange.index]
-    df["LTA"] = [lta.loc[(i,j), "lta"] for i,j in exchange.index if (i,j) in lta.index] + [0, 0]  
+    
+    tmp_lta = []
+    for i,j in exchange.index:
+        tmp_lta.append(lta.loc[(i,j), "lta"] if (i,j) in lta.index else 0 )
+    df["LTA"] = tmp_lta # [lta.loc[(i,j), "lta"] for i,j in exchange.index if (i,j) in lta.index] # + [0, 0]  
     
     df_np = pd.DataFrame(index=zones)
     df_np["MCP"] = [mcp[z]for z in zones]

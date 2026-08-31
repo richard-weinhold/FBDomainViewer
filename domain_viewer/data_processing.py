@@ -5,10 +5,14 @@ import datetime as dt
 import json
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+VHS = ['DE_NO2_BigHub', 'NL_NO2_NorNed', 'DE_DK2_BigHub',
+    'DE_SE4_Baltic', 'PL_SE4_SwePol', 'PL_LT_BigHub', 'RO_BG_VH',
+    'NL_DK1_COBRA', 'DE_DK1_VH']
+
 ZONES = [
     'AT', 'BE', 'CZ', 'DE', 'FR', 'HR', 'HU', 
-    'NL', 'PL', 'RO', 'SI', 'SK', 'ALBE', 'ALDE'
-]
+    'NL', 'PL', 'RO', 'SI', 'SK'] + VHS 
 
 def load_data(mtu, request_session, force_reload=False):
     try:
@@ -43,10 +47,11 @@ def download_and_save_data(mtu, request_session):
     def get_url(data):
         return f"https://publicationtool.jao.eu/core/api/data/{data}"
 
+    
     params = {
         "Filter": json.dumps({"Presolved": True}),
-        "fromUtc": mtu.tz_convert("UTC").isoformat(),
-        "toUtc": (mtu + dt.timedelta(hours=1)).isoformat(),
+        "fromUtc": (mtu.tz_convert("UTC") - dt.timedelta(minutes=30)).isoformat(),
+        "toUtc": (mtu + dt.timedelta(minutes=30)).isoformat(),
     }
     data = {}
     domain_response = request_session.get(
@@ -64,6 +69,7 @@ def download_and_save_data(mtu, request_session):
         proxies=request_session.proxies
     )
     data["mcp"] = process_mcp(mcp_response, mtu)
+    
     lta_response = request_session.get(
         get_url("lta"),
         params=params,
@@ -111,9 +117,11 @@ def process_final_computation(domain_response, mtu):
         "iva": "iva",
         "ram": "ram"
     }
+    data = data[pd.to_datetime(data.dateTimeUtc) ==  mtu.replace(minute=0)]
     data = data.rename(columns=rename_dict)
     cols = list(rename_dict.values()) + zones
     data["cb"] += data.direction.replace(np.nan, "")
+    data.loc[:, zones] = data[zones].fillna(0)
     data = data.loc[data[zones].notna().all(axis=1), cols]
     data.loc[data.co.isna(), "co"] = "basecase"
     data = data[~data.cb.str.contains("Constraint")]
@@ -134,13 +142,40 @@ def process_mcp(mcp_response, mtu):
     data = data.set_index(["mtu"], drop=True)
     return data
 
+def borders_vh_names(data):
+    fix_vh_borders = {
+        'DE_DE_NO2_BigHub': ("DE", "DE_NO2_BigHub"),
+        'DE_NO2_BigHub_DE': ("DE_NO2_BigHub", "DE"),
+        'NL_NL_NO2_NorNed': ("NL", "NL_NO2_NorNed"),
+        'NL_NO2_NorNed_NL': ("NL_NO2_NorNed", "NL"), 
+        'DE_DE_DK2_BigHub': ("DE", "DE_DK2_BigHub"),
+        'DE_DK2_BigHub_DE': ("DE_DK2_BigHub", "DE"),
+        'DE_DE_SE4_Baltic': ("DE", "DE_SE4_Baltic"), 
+        'DE_SE4_Baltic_DE': ("DE_SE4_Baltic", "DE"), 
+        'PL_PL_SE4_SwePol': ("PL", "PL_SE4_SwePol"), 
+        'PL_SE4_SwePol_PL': ("PL_SE4_SwePol", "PL"),
+        'PL_PL_LT_BigHub': ("PL", "PL_LT_BigHub"), 
+        'PL_LT_BigHub_PL': ("PL_LT_BigHub", "PL"), 
+        'RO_RO_BG_VH': ("RO", "RO_BG_VH"),
+        'RO_BG_VH_RO': ("RO_BG_VH", "RO"),
+        'NL_NL_DK1_COBRA': ("NL", "NL_DK1_COBRA"), 
+        'NL_DK1_COBRA_NL': ("NL_DK1_COBRA", "NL"), 
+        'DE_DE_DK1_VH': ("DE", "DE_DK1_VH"),
+        'DE_DK1_VH_DE': ("DE_DK1_VH", "DE")
+    }
+    for b in fix_vh_borders:
+        data.loc[data["variable"] == b, ["from", "to"]] = fix_vh_borders[b]
+    return data
+
 def process_lta(lta_response, mtu):
     """Process LTA from JAO Publication Tool"""
     data = pd.DataFrame.from_dict(lta_response.json()["data"]).drop("id", axis=1)
     zones_dict = {c: c.replace("border_", "") for c in data.columns if "border" in c}
     data = data.rename(columns=zones_dict).melt(id_vars="dateTimeUtc")
     data[["from", "to"]] = data.variable.str.split("_", n=1, expand=True)
-    data = data[(pd.to_datetime(data.dateTimeUtc) == mtu)].drop(["variable"], axis=1)
+    data = borders_vh_names(data)
+    
+    data = data[(pd.to_datetime(data.dateTimeUtc) == mtu.replace(minute=0))].drop(["variable"], axis=1)
     data = data.rename(columns={"value": "lta", "dateTimeUtc": "mtu"}).set_index(["from", "to"], drop=True)
     data["mtu"] = mtu.isoformat()
     return data
@@ -151,7 +186,8 @@ def process_ltn(ltn_response, mtu):
     zones_dict = {c: c.replace("border_", "") for c in data.columns if "border" in c}
     data = data.rename(columns=zones_dict).melt(id_vars="dateTimeUtc")
     data[["from", "to"]] = data.variable.str.split("_", n=1, expand=True)
-    data = data[(pd.to_datetime(data.dateTimeUtc) == mtu)].drop(["variable"], axis=1)
+    data = borders_vh_names(data)
+    data = data[(pd.to_datetime(data.dateTimeUtc) == mtu.replace(minute=0))].drop(["variable"], axis=1)
     data = data.rename(columns={"value": "ltn", "dateTimeUtc": "mtu"}).set_index(["from", "to"], drop=True)
     data["mtu"] = mtu.isoformat()
     return data
@@ -162,35 +198,38 @@ def process_exchange(exchange_response, mtu):
     zones_dict = {c: c.replace("border_", "") for c in data.columns if "border" in c}
     data = data.rename(columns=zones_dict).melt(id_vars="dateTimeUtc")
     data[["from", "to"]] = data.variable.str.split("_", n=1, expand=True)
-    data = data[data["from"].isin(ZONES)&(data["to"].isin(ZONES))]
+    # data = data[data["from"].isin(ZONES)&(data["to"].isin(ZONES))]
     data = data[pd.to_datetime(data.dateTimeUtc) == mtu].drop(["variable"], axis=1)
     data = data.rename(columns={"value": "exchange", "dateTimeUtc": "mtu"}).set_index(["from", "to"], drop=True)
     data["mtu"] = mtu.isoformat()
     return data
 
-def add_alegro_exchange(exchange, mcp, mtu):
-    """Modify Exchange to explicitly include Alegro Exchange"""
-    if mcp.loc["ALBE"] > 0:
-        index = pd.MultiIndex.from_tuples([("ALBE", "ALDE"), ("ALDE", "ALBE")], names=("from", "to"))
-        albe_exchange = pd.DataFrame(
-            index=index, 
-            data=[
-                [mtu.isoformat(), mcp.loc["ALBE"]],
-                [mtu.isoformat(), 0],
-                ], 
-            columns=["mtu", "exchange"]
-        )
-    else:
-        index = pd.MultiIndex.from_tuples([("ALDE", "ALBE"), ("ALBE", "ALDE")], names=("from", "to"))
-        albe_exchange = pd.DataFrame(
-            index=index, 
-            data=[
-                [mtu.isoformat(), mcp.loc["ALDE"]],
-                [mtu.isoformat(), 0],
-                ], 
-            columns=["mtu", "exchange"]
-        )
-    exchange = pd.concat([exchange, albe_exchange])
-    return exchange
+# def add_vh_exchange(exchange, mcp, mtu):
+#     """Modify Exchange to explicitly include Alegro Exchange"""
+#     if mcp.loc["ALBE"] > 0:
+#         index = pd.MultiIndex.from_tuples([("ALBE", "ALDE"), ("ALDE", "ALBE")], names=("from", "to"))
+#         albe_exchange = pd.DataFrame(
+#             index=index, 
+#             data=[
+#                 [mtu.isoformat(), mcp.loc["ALBE"]],
+#                 [mtu.isoformat(), 0],
+#                 ], 
+#             columns=["mtu", "exchange"]
+#         )
+#     else:
+#         index = pd.MultiIndex.from_tuples([("ALDE", "ALBE"), ("ALBE", "ALDE")], names=("from", "to"))
+#         albe_exchange = pd.DataFrame(
+#             index=index, 
+#             data=[
+#                 [mtu.isoformat(), mcp.loc["ALDE"]],
+#                 [mtu.isoformat(), 0],
+#                 ], 
+#             columns=["mtu", "exchange"]
+#         )
+        
+        
+    
+#     exchange = pd.concat([exchange, albe_exchange])
+#     return exchange
 
 
