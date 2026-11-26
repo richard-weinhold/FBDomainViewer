@@ -13,12 +13,11 @@ from domain_viewer.fbmc_domain_plot import create_fb_domain_plot
 
 if __name__ == "__main__":
     # Setup 
-    
-    date = "2026-08-28" # Businessday
-    hour = "12" # Hour in CET
+    date = "2026-11-01" # Businessday
+    hour = "8" # Hour in CET
     minutes = "30"
-    domain_x = ["DE", "PL"] # Domain x-Axis
-    domain_y = ["DE", "CZ"] # Domain y-Axis
+    domain_x = ["AT", "DE"] # Domain x-Axis
+    domain_y = ["AT", "HU"] # Domain y-Axis
     shift_mcp = True # Shift Domain to Market Clearing Point
 
     request_session = requests.Session()
@@ -104,4 +103,5 @@ if __name__ == "__main__":
 
     # Write domain plot as html and open
     fig.write_html("fb_domain.html", full_html=False, include_plotlyjs='cdn')
+
     plot(fig)
