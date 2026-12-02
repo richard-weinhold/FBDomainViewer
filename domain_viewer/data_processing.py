@@ -50,7 +50,7 @@ def download_and_save_data(mtu, request_session):
     
     params = {
         "Filter": json.dumps({"Presolved": True}),
-        "Take": 100000000,
+        "Take": 10000,
         "fromUtc": (mtu.tz_convert("UTC") - dt.timedelta(minutes=30)).isoformat(),
         "toUtc": (mtu + dt.timedelta(minutes=30)).isoformat(),
     }
@@ -61,8 +61,8 @@ def download_and_save_data(mtu, request_session):
         verify=False,
         proxies=request_session.proxies
     )
-
     data["domain"] = process_final_computation(domain_response, mtu)
+    
     mcp_response = request_session.get(
         get_url("netPos"),
         params=params,

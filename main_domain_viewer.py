@@ -13,11 +13,14 @@ from domain_viewer.fbmc_domain_plot import create_fb_domain_plot
 
 if __name__ == "__main__":
     # Setup 
-    date = "2026-11-01" # Businessday
-    hour = "8" # Hour in CET
-    minutes = "30"
-    domain_x = ["AT", "DE"] # Domain x-Axis
-    domain_y = ["AT", "HU"] # Domain y-Axis
+    date = "2026-11-30" # Businessday
+    hour = "22" # Hour in CET
+    minutes = "00"
+    # domain_x = ["AT", "DE"] # Domain x-Axis
+    # domain_y = ["AT", "HU"] # Domain y-Axis
+    domain_x = ["DE", "FR"]
+    domain_y = ["DE", "NL"]
+    
     shift_mcp = True # Shift Domain to Market Clearing Point
 
     request_session = requests.Session()
@@ -35,6 +38,8 @@ if __name__ == "__main__":
     mtu = pd.Timestamp(
         dt.datetime.strptime(f"{date}T{str(hour).zfill(2)}{minutes}", "%Y-%m-%dT%H%M")
         ).tz_localize("Europe/Berlin")
+    
+
     print(mtu)
 
     # Read Data from JAO
